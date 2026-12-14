@@ -1,24 +1,23 @@
 # backline — can you trust this defensive metric from broadcast tracking?
 
 **Short answer, for 20 A-League 24/25 matches: say how long the camera saw the players, quote on-camera values
-as on-camera only, and call nothing a team trait yet.**
+as on-camera only, and call nothing a team trait yet.** `backline.trust` runs these checks on any frame-wise
+defensive metric before it reaches an opposition report.
 
 - **The high block is out of sight.** All four deepest defenders are on camera 3% of the time; whole-team shape 2%.
 - **What the camera misses is different football.** In the mid block the back line reads 3.4 m *deeper* on camera
-  than with one of the four off camera. Keep only ball positions seen both ways and it is 1.1 m *higher*; compare
+  than with at least one of the four off camera. Keep only ball positions seen both ways and it is 1.1 m *higher*; compare
   cell by cell, 3.0 m higher. The sign flips in 23 of 28 team-matches (low block: 14 of 16). Team length stays
-  2.5–6.4 m shorter on camera.
+  2.5–6.4 m shorter on camera after matching.
 - **Order is fragile.** On and off camera, 19–41% of team-match pairs swap order.
-- **No metric repeated as a team trait**, but with 1–7 matches per team a moderate effect would usually be missed.
-
-`backline.trust` runs these checks on any team-level defensive metric before it reaches an opposition report.
+- **No repeatability test survived correction**; with 1–7 matches per team a moderate effect is usually missed.
 
 ## Why
 
-Defensive shape needs several players at once, but the camera follows the ball. Known: broadcast visibility limits
+Defensive shape needs several players at once; the camera follows the ball. Known: broadcast visibility limits
 (Bassek et al., 2025), position error in team-shape metrics (Corsie & Swinton, 2023), metric repeatability (Franks
 et al., 2016), filling in off-screen players (the author's arXiv:2607.11548; none of its code, data or models is
-used). New: a per-block check, on real broadcast data, for any defensive metric.
+used). New: a per-block check, on real broadcast data, for any frame-wise defensive metric.
 
 ## Quickstart
 
@@ -26,7 +25,7 @@ used). New: a per-block check, on real broadcast data, for any defensive metric.
 git clone https://github.com/nowayfootball/backline && cd backline
 python3.11 -m venv .venv && source .venv/bin/activate   # 3.11 or 3.12
 pip install -e ".[test]" -c constraints.txt
-pytest                                               # 15 tests (~1 min)
+pytest                                               # 20 tests (~1 min)
 python -m backline.trust                             # Table 1 (20 matches, 2 GB)
 python -m backline.trust_figure                      # Figure 1
 ```
@@ -67,21 +66,21 @@ differently on and off camera (23–40 team-matches). r: 36–39 team-matches (1
 | Team width (10) | 25% / 18% | +0.1→0.0 / −0.2→+0.3 m [11/17] | 35% / 22% | −0.34 / 0.40 |
 
 - **Sign**: negative means smaller on camera (deeper line, narrower, ball closer, shorter team).
-- **Same ball position** removes *which* moments the camera shows. The rest mixes estimation error with players
-  off camera *because of where they stand* (a defender dropping deep leaves the picture). Read a direction, not a
+- **Same ball position** takes out most of *which* moments the camera shows (some can remain inside a cell). The
+  rest mixes estimation error with players off camera *because of where they stand*. Read a direction, not a
   correction: mid-block height is +1.5 to +4.2 m with 2.5–10 m cells (`audit/cell_size.py`).
 - **Team trait**: no r survived false-discovery correction (lowest p = 0.051, q = 0.34). A team effect explaining
-  40% of the variance would be detected 14–48% of the time (`audit/trust_power.py`).
+  40% of the variance would be detected 14–48% of the time before correction (`audit/trust_power.py`).
 - **Fixed when**: the cell-by-cell rule before running (a review had already seen the flip), checked on synthetic
-  data; the same-team-matches steps and pair counts after the results ([docs](docs/trust_metrics.md)).
+  data; same-team-matches steps and pair counts after the results ([docs](docs/trust_metrics.md)).
 
 ## In a match report
 
-`python -m backline 1996435 --team 869` draws a report and prints what the camera supports:
+`python -m backline 1996435 --team 869` draws a report and prints:
 
 > Sydney FC, mid block: all four deepest players on camera for 372 s of 513 s; over those seconds the line sat
-> 36.3 m from goal (median). With one of the four estimated it reads 41.3 m; with the ball in the same place the
-> on-camera line is 2.1 m higher.
+> 36.3 m from goal (median). With at least one of the four estimated it reads 41.3 m; compared within the same
+> ball zones the on-camera line is 2.1 m higher.
 
 Write "in the 372 s we saw", not "Sydney defend at 36 m".
 

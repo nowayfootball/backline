@@ -7,8 +7,9 @@
   unlike a comparison with "all moments" it does not shrink as coverage rises. Median and largest difference,
   and whether team-matches keep their order (Spearman rho);
 - same ball position: the on- vs off-camera difference again, but only between moments with the ball in the same
-  place (5 m along × three bands across), so the part due to which moments the camera shows is taken out. What is
-  left mixes estimation error with players being off camera because of where they stand;
+  place (5 m along × three bands across), which takes out most of the part due to which moments the camera shows
+  (inside a cell it can remain). What is left mixes estimation error with players being off camera because of
+  where they stand;
 - within-match repeatability: first half vs second half (Pearson r);
 - across-match repeatability: this match vs the same team's other matches (Pearson r, with a permutation p
   from shuffling team labels; this null ignores match and opponent structure). With ~3 matches per team only
@@ -19,7 +20,9 @@ five loses a wing-back). Frames with fewer than 8 outfield players are skipped, 
 are missing (e.g. after a red card) skips those frames. Each value needs MIN_SECONDS of play per team-match.
 `procs > 1` needs a picklable metric (a module-level function, not a lambda).
 
-A metric is a function DataFrame -> float, computed on the frames of one team in one match (and block).
+A metric is a function DataFrame -> float, computed on the frames of one team in one match (and block). The
+frames it gets are subsets (on camera, off camera, one ball cell), not consecutive in time: a metric that
+differences neighbouring frames (speeds, synchrony) must do that before the frames reach it.
 Frames come from `frames.team_frames`: x0..x9 / y0..y9 are the defending outfield players ordered by depth
 (x0 deepest, defending team attacks +x, own goal at x = -52.5); d0..d9 say whether each was on camera.
 `uses` lists the depth ranks the metric needs (e.g. range(4) for the back four).
@@ -32,11 +35,12 @@ Columns returned by `check` (one row per block):
     matched_gap_median, _ci_lo/hi the same at the same ball position; team_matches_matched = how many had enough time
     rank_rho                      Spearman correlation of on-camera and off-camera values across team-matches
     pairs_swapped, pairs          pairs of team-matches ordered differently on and off camera / pairs without ties
-    fixed_n                       team-matches that have both the all-moments and the same-ball-position difference;
+    fixed_n                       team-matches that have a value at every step below (the same rows throughout);
     fixed_gap_median, _ci_lo/hi   on these the difference is followed step by step: all moments (fixed_gap) ->
     fixed_shared_median           only ball cells seen both on and off camera, pooled (fixed_shared) ->
-    fixed_matched_median          cell by cell, weighted by on-camera time (fixed_matched = the matched difference);
+    fixed_matched_median, _ci     cell by cell, weighted by on-camera time (the matched difference on these rows);
     fixed_sign_flips              team-matches whose difference changes sign between the first and last step
+                                  (a difference of exactly 0 at either end is not counted)
                                   (added 2026-12 after the results were known: exploratory, see docs/trust_metrics.md)
     r_halves, n_halves            first half vs second half
     r_cross, n_cross, p_cross     this match vs the same team's other matches, permutation p (no interval: team-matches
@@ -161,6 +165,8 @@ def _checked(frames: pd.DataFrame) -> pd.DataFrame:
     if frames.empty:
         raise ValueError("frames is empty")
     frames = frames.reset_index(drop=True)                    # rows are selected by label below
+    if "frame" in frames.columns and frames.duplicated(["match_id", "team_id", "period", "frame"]).any():
+        raise ValueError("frames repeats (match_id, team_id, period, frame): repeated rows would count as extra seconds")
     unknown = sorted(set(frames.block.dropna().unique()) - set(BLOCKS))
     if frames.block.isna().any() or unknown:
         raise ValueError(f"frames.block must be one of {BLOCKS}; found {unknown or 'missing values'}")
@@ -178,15 +184,23 @@ def team_values(metric, uses, matches=None, blocks=BLOCKS, procs=1, frames=None)
 
     `frames`: your own frames instead of the SkillCorner matches (any provider, e.g. built from a kloppy dataset):
     one row per frame (10 fps) of a defending team, with FRAME_COLUMNS - x/y in metres with the defending team
-    attacking +x, players ordered by depth (x0 deepest), d0..d9 boolean (True when on camera), block one of BLOCKS.
+    attacking +x, players ordered by depth (x0 deepest), d0..d9 True/False (or 1/0) for on camera, block one of
+    BLOCKS. Add a `frame` column and repeated rows are refused (without it they cannot be seen and count twice).
     The time thresholds assume 10 fps: resample first. A player without any position (x missing) drops the frame
     for metrics that need that rank, so pass estimated positions with d = False where the provider gives them."""
+    uses, blocks = tuple(uses), tuple(blocks)                # once: an iterator would be empty for the second match
+    if not uses or any(not isinstance(i, (int, np.integer)) or not 0 <= i <= 9 for i in uses):
+        raise ValueError(f"uses must list depth ranks between 0 and 9, got {uses}")
+    if not blocks or set(blocks) - set(BLOCKS):
+        raise ValueError(f"blocks must be taken from {BLOCKS}, got {blocks}")
     if frames is not None:
         frames = _checked(frames)
-        rows = [_values(g, mid, metric, tuple(uses), tuple(blocks)) for mid, g in frames.groupby("match_id")]
+        if not frames.block.isin(blocks).any():
+            raise ValueError(f"frames has no rows in blocks {blocks}")
+        rows = [_values(g, mid, metric, uses, blocks) for mid, g in frames.groupby("match_id")]
         return pd.DataFrame([r for rr in rows for r in rr])
     mids = matches or data.match_ids()
-    jobs = [(m, metric, tuple(uses), tuple(blocks)) for m in mids]
+    jobs = [(m, metric, uses, blocks) for m in mids]
     if procs > 1:
         with Pool(procs) as p:
             rows = p.map(_team_values, jobs)
@@ -226,7 +240,8 @@ def _team_boot(d: pd.Series, teams: pd.Series, rng, n_boot=2000):
 
 
 def _swapped(a: np.ndarray, b: np.ndarray):
-    """Pairs of team-matches whose order differs between two sets of values: (swapped, pairs without ties)."""
+    """Pairs of team-matches whose order differs between two sets of values: (swapped, pairs without ties).
+    A pair tied in either set is left out. Values must not be NaN (summarise drops those first)."""
     i, j = np.triu_indices(len(a), 1)
     da, db = np.sign(a[i] - a[j]), np.sign(b[i] - b[j])
     ok = (da != 0) & (db != 0)
@@ -242,32 +257,37 @@ def summarise(v: pd.DataFrame, seed: int = 7) -> pd.DataFrame:
         halves = g.dropna(subset=["half1", "half2"])
         r_cross, n_cross, p_cross = _cross_r(g, rng)
         gap = both.seen - both.off
-        fx = g.dropna(subset=["seen", "off", "matched"])      # the same team-matches at every step
-        swapped, pairs = _swapped(both.seen.values, both.off.values) if len(both) >= 8 else (np.nan, 0)
+        fx = g.dropna(subset=["seen", "off", "matched", "seen_shared", "off_shared"])   # the same rows at every step
+        swapped, pairs = _swapped(both.seen.values, both.off.values)
+        frng = np.random.default_rng(seed)                    # own stream: the older columns keep their values
+        gap_ci = _team_boot(gap, both.team_id, rng)
+        matched_ci = _team_boot(mt.matched, mt.team_id, rng)
         out.append(dict(
             block=blk,
             coverage=g.seconds_seen.sum() / g.seconds.sum() if g.seconds.sum() else 0.0,
             team_matches_measurable=int(g.seen.notna().sum()), team_matches=len(g),
             team_matches_compared=len(both),
             gap_median=float(gap.median()) if len(both) else np.nan,
-            gap_ci=_team_boot(gap, both.team_id, rng),
+            gap_ci=gap_ci,
             gap_max_abs=float(gap.abs().max()) if len(both) else np.nan,
             matched_gap_median=float(mt.matched.median()) if len(mt) else np.nan,
-            matched_gap_ci=_team_boot(mt.matched, mt.team_id, rng),
+            matched_gap_ci=matched_ci,
             team_matches_matched=len(mt),
             rank_rho=float(both.seen.rank().corr(both.off.rank())) if len(both) >= 8 else np.nan,
             pairs_swapped=swapped, pairs=pairs,
             fixed_n=len(fx),
             fixed_gap_median=float((fx.seen - fx.off).median()) if len(fx) else np.nan,
-            fixed_gap_ci=_team_boot(fx.seen - fx.off, fx.team_id, np.random.default_rng(seed)),
+            fixed_gap_ci=_team_boot(fx.seen - fx.off, fx.team_id, frng),
             fixed_shared_median=float((fx.seen_shared - fx.off_shared).median()) if len(fx) else np.nan,
             fixed_matched_median=float(fx.matched.median()) if len(fx) else np.nan,
+            fixed_matched_ci=(matched_ci if len(fx) == len(mt)        # same rows as the matched difference
+                              else _team_boot(fx.matched, fx.team_id, frng)),
             fixed_sign_flips=int((np.sign(fx.seen - fx.off) * np.sign(fx.matched) < 0).sum()),
             r_halves=float(np.corrcoef(halves.half1, halves.half2)[0, 1]) if len(halves) >= 8 else np.nan,
             n_halves=len(halves), r_cross=r_cross, n_cross=n_cross,
             p_cross=p_cross))
     t = pd.DataFrame(out)
-    for c in ("gap_ci", "matched_gap_ci", "fixed_gap_ci"):
+    for c in ("gap_ci", "matched_gap_ci", "fixed_gap_ci", "fixed_matched_ci"):
         t[[c + "_lo", c + "_hi"]] = pd.DataFrame(t.pop(c).tolist(), index=t.index)
     return t
 
@@ -275,26 +295,33 @@ def summarise(v: pd.DataFrame, seed: int = 7) -> pd.DataFrame:
 def quote(match_id: int, team_id: int, team: str = "The team") -> list[str]:
     """Sentences for a match report: back-line height per block, said only as far as the camera supports.
 
-    Each sentence carries the seconds it rests on; where a value from moments with an estimated player exists, it is
-    given next to it, with the same-ball-position difference, so the on-camera number is not read as the whole match."""
+    Each sentence carries the seconds it rests on. Where there is a value from moments with at least one of the four
+    estimated, it is given next to it, and the same-ball-position difference separately (a weighted difference over
+    ball cells, not the difference of the two medians), so the on-camera number is not read as the whole match."""
     uses, fn = METRICS["back-line height (m from goal)"]
     v = team_values(fn, uses, matches=[match_id])
+    if v.empty or team_id not in set(v.team_id):
+        return []
     v = v[v.team_id == team_id].set_index("block")
     names = {"low_block": "low block", "medium_block": "mid block", "high_block": "high block"}
+    secs = lambda x: f"{x:.1f}" if MIN_SECONDS - 0.5 <= x < MIN_SECONDS else f"{x:.0f}"   # never "60 s, under 60 s"
     out = []
     for blk in BLOCKS:
         if blk not in v.index:
             continue
         r = v.loc[blk]
-        head = f"{team}, {names[blk]}: all four deepest players on camera for {r.seconds_seen:.0f} s of {r.seconds:.0f} s"
+        head = (f"{team}, {names[blk]}: all four deepest players on camera for {secs(r.seconds_seen)} s"
+                f" of {r.seconds:.0f} s")
         if np.isnan(r.seen):
             out.append(f"{head} - under {MIN_SECONDS} s, do not quote a line height.")
             continue
         s = f"{head}; over those seconds the line sat {r.seen:.1f} m from goal (median)."
         if not np.isnan(r.off):
-            s += f" With one of the four estimated it reads {r.off:.1f} m"
+            s += f" With at least one of the four estimated it reads {r.off:.1f} m"
             if not np.isnan(r.matched):
-                s += (f"; with the ball in the same place the on-camera line is {abs(r.matched):.1f} m "
+                size = f"{abs(r.matched):.1f}"
+                s += ("; compared within the same ball zones the two are level" if size == "0.0" else
+                      f"; compared within the same ball zones the on-camera line is {size} m "
                       f"{'higher' if r.matched > 0 else 'deeper'}")
             s += ". Quote the on-camera value with its seconds, not as the whole match."
         out.append(s)
@@ -311,7 +338,10 @@ def bh_q(p: pd.Series) -> pd.Series:
 
 def check(metric, uses, matches=None, blocks=BLOCKS, procs=1, frames=None) -> pd.DataFrame:
     """Trust report for one metric: one row per block. Pass `frames` to check your own data (see team_values)."""
-    return summarise(team_values(metric, uses, matches, blocks, procs, frames))
+    v = team_values(metric, uses, matches, blocks, procs, frames)
+    if v.empty:
+        raise ValueError("no organised-defence frames in these matches and blocks")
+    return summarise(v)
 
 
 if __name__ == "__main__":

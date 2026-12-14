@@ -48,11 +48,11 @@ def draw(t: pd.DataFrame, out: str):
             y = i + (k - 0.5) * 0.36
             c = COL[blk]
             b.plot([r.fixed_gap_ci_lo, r.fixed_gap_ci_hi], [y, y], color=c, lw=1.5, alpha=0.45)
-            b.plot([r.matched_gap_ci_lo, r.matched_gap_ci_hi], [y, y], color=c, lw=3)
-            b.annotate("", xy=(r.matched_gap_median, y), xytext=(r.fixed_gap_median, y),
+            b.plot([r.fixed_matched_ci_lo, r.fixed_matched_ci_hi], [y, y], color=c, lw=3)
+            b.annotate("", xy=(r.fixed_matched_median, y), xytext=(r.fixed_gap_median, y),
                        arrowprops=dict(arrowstyle="-|>", color=c, lw=1.2, alpha=0.7, shrinkA=6, shrinkB=6))
             b.plot(r.fixed_gap_median, y, "o", ms=9, mfc="white", mec=c, mew=2)
-            b.plot(r.matched_gap_median, y, "o", ms=9, color=c, mec="white", mew=1.5)
+            b.plot(r.fixed_matched_median, y, "o", ms=9, color=c, mec="white", mew=1.5)
             b.plot(r.fixed_shared_median, y, "D", ms=4.5, color=c, mec="white", mew=0.8, zorder=5)
     b.axvline(0, color=MUTED, lw=1)
     b.set_yticks(range(len(metrics)), [SHORT[x] for x in metrics]); b.invert_yaxis()

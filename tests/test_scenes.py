@@ -31,3 +31,20 @@ def test_reception_does_not_jump_to_later_possession():
     for x in scenes.scenes(1927964, 957034):                              # 8_235: must stop before the next possession
         nxt = pp[pp.frame_start > x["frame"]].frame_start.min()
         assert x["reception_frame"] is None or x["reception_frame"] <= nxt
+
+
+def test_cards_with_failed_passes_count_attempts_and_completions(tmp_path, monkeypatch):
+    """With include_failed the header counts attempts and completions, also when only the first cards are drawn."""
+    data.download([1886347], verbose=False)
+    sc = scenes.scenes(1886347, 1805, include_failed=True)
+    done = sum(x["outcome"] == "successful" for x in sc)
+    assert 0 < done < len(sc)
+    seen = []
+    import matplotlib.figure
+    real = matplotlib.figure.Figure.text
+    monkeypatch.setattr(matplotlib.figure.Figure, "text", lambda self, x, y, t, **k: (seen.append(t), real(self, x, y, t, **k))[1])
+    first = [x for x in sc if x["outcome"] == "successful"][:1]             # a cut that keeps only a completed pass
+    cards.render(first, "Newcastle", "Auckland FC", tmp_path / "c.png", total=len(sc), completed=done)
+    title = seen[0]
+    assert f"{len(sc)} opponent passes played in behind" in title and f"{done} completed" in title
+    assert "completed or not" in seen[1]

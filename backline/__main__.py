@@ -43,10 +43,11 @@ def main():
             from . import cards, scenes
             sc = scenes.scenes(a.match_id, t, include_failed=a.include_failed)
             total = len(sc)
+            done = sum(x["outcome"] == "successful" for x in sc) if a.include_failed else None   # before any cut
             if a.max_scenes:
                 sc = sc[:a.max_scenes]
             q = cards.render(sc, teams[t], opp, Path(str(stem) + "_scenes.png"), lang=a.lang, font=a.font,
-                             attempts=scenes.attempts(a.match_id, t), total=total)
+                             attempts=scenes.attempts(a.match_id, t), total=total, completed=done)
             print("wrote", q, f"({len(sc)} scenes)")
 
 

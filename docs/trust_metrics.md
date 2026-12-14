@@ -103,9 +103,10 @@ on the data before anything changed. The numbers in the sections above are uncha
 **Same team-matches at every step.** In the first table the "all moments" difference used every team-match with 60 s
 on and off camera (40 for mid-block height) and the "same ball position" difference only those with enough shared
 ball cells (28), so two things changed at once. `fixed_*` columns now follow the difference on the team-matches that
-have both: all moments → only ball cells seen both on and off camera, pooled → cell by cell, weighted by on-camera
+have a value at every step: all moments → only ball cells seen both on and off camera, pooled → cell by cell, weighted by on-camera
 time (the pre-fixed matched difference). `fixed_sign_flips` counts team-matches whose sign differs between the
-first and last step. Figure 1B and Table 1 of the README use these. Pairs = team-match pairs ordered differently
+first and last step (a difference of exactly 0 is not counted). Figure 1B and Table 1 of the README use these,
+end point and its interval included. Pairs = team-match pairs ordered differently
 on and off camera / pairs without ties, among team-matches with both values.
 
 | Metric | Low: steps | Low: pairs out of order | Mid: steps | Mid: pairs out of order |
@@ -120,7 +121,10 @@ on and off camera / pairs without ties, among team-matches with both values.
 
 For back-line height the sign already turns in the mid block when only shared ball cells are kept (−3.4 → +1.1 m),
 before any weighting. This does not make +3.0 m an estimation error or a correction: ball position is matched only to
-a cell, pressure and movement are not controlled, and there is no ground truth for off-camera players.
+a cell, so selection can remain inside a cell (a synthetic case with no estimation error, players following the ball
+and the camera losing them only at one end of each 5 m cell keeps its full difference through all three steps);
+pressure and movement are not controlled; and there is no ground truth for off-camera players. Two of the 28
+mid-block team-matches still end negative, and the 28 come from 13 teams and 15 matches, not 28 independent games.
 
 **Cell length (`audit/cell_size.py`).** Back-line height, same ball position, with 2.5 / 5 / 10 m cells: low block
 +0.5 / +0.8 / +0.5 m (n 8 / 16 / 22), mid block +1.5 / +3.0 / +4.2 m (n 14 / 28 / 34); on the team-matches present at
@@ -132,8 +136,13 @@ at least half the time, "ranking" when ρ ≥ 0.7). Those thresholds were set af
 they disagreed with the evidence next to them (low-block height had ✓ with ρ = 0.33 and 38% of pairs out of order).
 The table now shows the evidence, and `trust.quote` / the command line print a sentence that carries its seconds.
 
-**Smaller corrections.** Lowest permutation p is 0.051 (reported as 0.05 before), q = 0.34. `trust.check(frames=...)`
-now refuses on-camera flags that are not boolean (a column of strings or None read as 100% coverage), unknown blocks
-and empty tables, and no longer depends on the index. Scene cards built with `include_failed=True` say so in the
-title and mark the passes that were not completed. The offside replay number (6 of 62) can be reproduced from the
+**Smaller corrections.** Lowest permutation p is 0.051 (reported as 0.05 before), q = 0.34; the power figures are
+per test before that correction. `trust.check(frames=...)` now refuses on-camera flags that are not True/False or
+1/0 (a column of strings or None read as 100% coverage), unknown blocks, empty tables, depth ranks outside 0–9 and,
+when a `frame` column is given, repeated frames (they would count as extra seconds); it no longer depends on the
+index. `trust.quote` says "at least one of the four estimated" and gives the same-ball-zone difference as a separate
+number (it is a weighted difference over cells, not the difference of the two medians). Scene cards built with
+`include_failed=True` count attempts and completions in the title, also when only the first cards are drawn, and
+mark the passes that were not completed. "Any defensive metric" means any metric computed frame by frame: one that
+differences neighbouring frames has to do so before the frames are split. The offside replay number (6 of 62) can be reproduced from the
 package: see `audit/README.md`.
