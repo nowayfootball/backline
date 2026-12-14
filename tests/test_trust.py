@@ -111,3 +111,42 @@ def test_own_frames_without_skillcorner_files():
     assert abs(s.gap_median - (-5.0)) < 0.3 and s.team_matches == 12
     with pytest.raises(ValueError, match="missing columns"):
         trust.check(fn, uses, frames=df.drop(columns="d3"))
+
+
+def test_own_frames_are_validated():
+    """A wrong on-camera flag used to read as 100% coverage (strings and None are truthy/falsy in surprising ways)."""
+    import pytest
+    rng = np.random.default_rng(6)
+    df = pd.concat([_fake(m, rng, off_share=0.5) for m in (1, 2, 3)], ignore_index=True)
+    uses, fn = trust.METRICS["back-line height (m from goal)"]
+    ok = trust.check(fn, uses, blocks=("low_block",), frames=df).iloc[0]
+    for bad in ("False", None, 2):
+        with pytest.raises(ValueError, match="boolean"):
+            trust.check(fn, uses, frames=df.assign(d0=bad))
+    as_int = df.copy()                                       # 0/1 flags are accepted and mean the same
+    for i in range(10):
+        as_int[f"d{i}"] = as_int[f"d{i}"].astype(int)
+    assert abs(trust.check(fn, uses, blocks=("low_block",), frames=as_int).iloc[0].coverage - ok.coverage) < 1e-12
+    with pytest.raises(ValueError, match="block"):
+        trust.check(fn, uses, frames=df.assign(block="mid"))
+    with pytest.raises(ValueError, match="empty"):
+        trust.check(fn, uses, frames=df.iloc[:0])
+    dup = df.set_index(np.zeros(len(df), dtype=int))         # a concatenated table with a repeated index
+    again = trust.check(fn, uses, blocks=("low_block",), frames=dup).iloc[0]
+    assert abs(again.gap_median - ok.gap_median) < 1e-12 and again.team_matches == ok.team_matches
+
+
+def test_fixed_sample_steps_and_pair_order(monkeypatch):
+    """The same team-matches at every step: selection only goes from a large difference to ~0; a real off-camera
+    error keeps its sign (no flips). Pair counting is checked on a known order."""
+    rng = np.random.default_rng(3)
+    v, s = _run(monkeypatch, {m: _fake_ball(m, rng) for m in (1, 2, 3)})
+    assert s.fixed_n == s.team_matches_matched == len(v)
+    assert abs(s.fixed_gap_median) > 5 and abs(s.fixed_matched_median) < 0.5
+    assert s.fixed_matched_median == s.matched_gap_median   # same sample here, so the same number
+    rng = np.random.default_rng(4)
+    v, s = _run(monkeypatch, {m: _fake_ball(m, rng, bias=3.0) for m in (1, 2, 3)})
+    assert s.fixed_sign_flips == 0 and s.fixed_gap_median < 0 and s.fixed_matched_median < 0
+    assert 0 <= s.pairs_swapped <= s.pairs <= len(v) * (len(v) - 1) // 2
+    a, b = np.array([1.0, 2.0, 3.0, 4.0]), np.array([1.0, 3.0, 2.0, 4.0])
+    assert trust._swapped(a, b) == (1, 6) and trust._swapped(a, a) == (0, 6)

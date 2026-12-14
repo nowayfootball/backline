@@ -19,6 +19,8 @@ TXT = {
                     "Dashed arrow = ball · dotted = receiver's run · faded = off camera (estimated) · line = deepest four outfield players (part of the line in a back five).\n"
                     "Players more than {xmax:.0f} m into the opponents' half are not drawn.  "
                     "Order: back four and receiver on camera first, then goal → shot → match time."),
+               title_all="{team} defending: {n} opponent {passes} played in behind the last line (completed or not)  ·  vs {opp}",
+               failed="not completed",
                half={1: "1st half", 2: "2nd half"}, shot="shot", goal="GOAL", through="through the line", around="around the line",
                blocks={"low_block": "low block", "medium_block": "mid block", "high_block": "high block",
                        "defending_direct": "vs direct play", "defending_transition": "in transition", "chaotic": "broken play",
@@ -34,6 +36,8 @@ TXT = {
                     "파선 화살표 = 공 · 점선 = 받는 선수 이동 · 흐린 점 = 화면 밖(추정) · 연결선 = 가장 깊은 필드 선수 4명(5백이면 라인 일부).\n"
                     "상대 진영 {xmax:.0f}m보다 깊은 선수는 생략.  "
                     "순서: 최후방 4명·받는 선수가 화면에 잡힌 장면 먼저, 그 안에서 골 → 슈팅 → 경기 시간."),
+               title_all="{team} 수비: 상대가 최후방 라인 뒤로 시도한 패스 {n}개{passes}(성공·실패 모두)  ·  상대 {opp}",
+               failed="실패한 패스",
                half={1: "전반", 2: "후반"}, shot="슈팅", goal="골", through="라인 사이로", around="라인 바깥으로",
                blocks={"low_block": "로우 블록", "medium_block": "미드 블록", "high_block": "하이 블록",
                        "defending_direct": "직접 플레이 대응", "defending_transition": "전환 수비", "chaotic": "혼전",
@@ -78,7 +82,8 @@ def render(sc: list[dict], team_name: str, opp_name: str, out: Path, lang="en", 
     H = 4.3 + 6.2 * rows
     fig = plt.figure(figsize=(16, H), facecolor=SURFACE)
     nn = total if total is not None else n
-    title = T["title"].format(team=team_name, n=nn, opp=opp_name, passes=("pass" if nn == 1 else "passes") if lang == "en" else "")
+    mixed = any(x.get("outcome") != "successful" for x in sc)      # scenes(include_failed=True)
+    title = T["title_all" if mixed else "title"].format(team=team_name, n=nn, opp=opp_name, passes=("pass" if nn == 1 else "passes") if lang == "en" else "")
     if total is not None and total > n:
         title += T["shown"].format(k=n)
     if len(title) > 70:                                   # wide fonts: break before the opponent
@@ -139,6 +144,7 @@ def render(sc: list[dict], team_name: str, opp_name: str, out: Path, lang="en", 
         utxt = "" if g is None else (T["u_high"] if g >= COARSE else T["u_deep"] if g <= -COARSE else T["u_same"])
         tag = "  ·  ".join(x for x in (T.get(s.get("break_type") or "", ""), T["blocks"].get(s["block"], s["block"]), utxt,
                                         T["frame"].format(f=s["frame"]), res,
+                                        "" if s.get("outcome", "successful") == "successful" else T["failed"],
                                         "" if ok else T["offcam"]) if x)
         col = INK if ok else INK2
         ax.set_title(f'{T["half"].get(s["period"], s["period"])} {s["clock"]}  ·  {s["passer"]} → {s["receiver"]}\n{tag}',

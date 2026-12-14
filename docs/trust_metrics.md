@@ -71,10 +71,10 @@ recovered). Real data, on- minus off-camera, median over team-matches [95% inter
 
 | Metric | Low: all moments → same ball position | Mid: all moments → same ball position | Reading |
 |---|---|---|---|
-| Back-line height | −2.8 [−4.2, −1.6] → +0.8 [0.4, 0.9] | −3.2 [−4.2, −1.6] → +3.0 [1.6, 4.9] | (b), sign reverses |
-| Back-line width | −3.4 [−4.3, −2.6] → −0.9 [−2.1, −0.8] | −1.7 [−2.0, −1.5] → −0.6 [−0.9, −0.2] | (b), mostly ball position |
+| Back-line height | −2.8 [−4.2, −1.6] → +0.8 [0.4, 0.9] | −3.2 [−4.2, −1.6] → +3.0 [1.6, 4.8] | (b), sign reverses |
+| Back-line width | −3.4 [−4.3, −2.6] → −0.9 [−2.1, −0.8] | −1.7 [−2.0, −1.5] → −0.6 [−0.9, −0.2] | (b): shrinks by about 70%, interval still excludes 0 |
 | Back-line spread | 0.1 [−0.1, 0.2] → 0.0 [−0.2, 0.1] | 0.5 [0.3, 0.6] → 0.3 [0.0, 0.5] | low: no difference; mid (b) |
-| Ball in front of line | −6.7 [−7.6, −5.5] → −1.0 [−1.3, −0.6] | −12.8 [−14.3, −11.3] → −3.0 [−5.1, −2.0] | (b), mostly ball position |
+| Ball in front of line | −6.7 [−7.6, −5.5] → −1.0 [−1.3, −0.6] | −12.8 [−14.3, −11.3] → −3.0 [−5.1, −2.0] | (b): shrinks by about 80%, interval still excludes 0 |
 | Defence–midfield gap | −1.3 [−1.8, −0.9] → −1.5 [−2.1, −0.7] | −1.0 [−1.3, −0.6] → −0.2 [−0.9, 0.1] | low (b); mid (a) |
 | Team length | −7.6 [−11.0, −5.7] → −6.4 [−9.5, −4.5] | −3.3 [−4.1, −2.2] → −2.5 [−3.7, −1.9] | (b), not ball position |
 | Team width | 0.1 [−0.8, 0.5] → 0.0 [−1.2, 0.1] | −0.2 [−1.1, 0.5] → 0.3 [−1.0, 1.2] | no difference |
@@ -93,3 +93,47 @@ be estimation error.
 - The same-ball-position rules above were fixed before running, but after an independent review had already seen
   the sign flip of back-line height with a simpler ball-x match. The full rules (two-dimensional cells, all metrics,
   synthetic validation) were new; the direction for height was not.
+
+
+## December 2026 additions (after the results were known: exploratory)
+A mock review (a GPT model asked to judge the submission, 2026-12-13) raised the points below; each was re-checked
+on the data before anything changed. The numbers in the sections above are unchanged (the old columns of
+`trust_table.csv` agree to 1e-15).
+
+**Same team-matches at every step.** In the first table the "all moments" difference used every team-match with 60 s
+on and off camera (40 for mid-block height) and the "same ball position" difference only those with enough shared
+ball cells (28), so two things changed at once. `fixed_*` columns now follow the difference on the team-matches that
+have both: all moments → only ball cells seen both on and off camera, pooled → cell by cell, weighted by on-camera
+time (the pre-fixed matched difference). `fixed_sign_flips` counts team-matches whose sign differs between the
+first and last step. Figure 1B and Table 1 of the README use these. Pairs = team-match pairs ordered differently
+on and off camera / pairs without ties, among team-matches with both values.
+
+| Metric | Low: steps | Low: pairs out of order | Mid: steps | Mid: pairs out of order |
+|---|---|---|---|---|
+| Back-line height | −2.8 → −0.1 → +0.8 (n 16, flips 14) | 125/325 = 38% | −3.4 → +1.1 → +3.0 (n 28, flips 23) | 221/780 = 28% |
+| Back-line width | −3.4 → −1.6 → −0.9 (n 16, flips 3) | 71/324 = 22% | −1.5 → −0.7 → −0.6 (n 28, flips 7) | 150/780 = 19% |
+| Back-line spread | +0.1 → +0.1 → +0.0 (n 16, flips 4) | 95/325 = 29% | +0.2 → +0.3 → +0.3 (n 28, flips 6) | 236/780 = 30% |
+| Ball in front of line | −6.4 → −2.3 → −1.0 (n 16, flips 1) | 97/325 = 30% | −11.0 → −5.7 → −3.0 (n 28, flips 2) | 317/780 = 41% |
+| Defence–midfield gap | −1.2 → −0.8 → −1.5 (n 21, flips 3) | 176/561 = 31% | −0.9 → −0.4 → −0.2 (n 24, flips 6) | 148/666 = 22% |
+| Team length | −6.8 → −6.6 → −6.4 (n 11, flips 1) | 66/253 = 26% | −3.8 → −2.8 → −2.5 (n 17, flips 0) | 94/300 = 31% |
+| Team width | +0.1 → −0.6 → +0.0 (n 11, flips 3) | 87/252 = 35% | −0.2 → +0.0 → +0.3 (n 17, flips 3) | 66/299 = 22% |
+
+For back-line height the sign already turns in the mid block when only shared ball cells are kept (−3.4 → +1.1 m),
+before any weighting. This does not make +3.0 m an estimation error or a correction: ball position is matched only to
+a cell, pressure and movement are not controlled, and there is no ground truth for off-camera players.
+
+**Cell length (`audit/cell_size.py`).** Back-line height, same ball position, with 2.5 / 5 / 10 m cells: low block
++0.5 / +0.8 / +0.5 m (n 8 / 16 / 22), mid block +1.5 / +3.0 / +4.2 m (n 14 / 28 / 34); on the team-matches present at
+all three lengths: low +0.5 / +0.7 / +0.4 (n 8), mid +1.5 / +1.8 / +1.6 (n 14). Leaving one team out at 5 m: low
++0.65 to +0.81, mid +2.65 to +3.30. The direction is stable; the size depends on the cell and the sample.
+
+**"Use for" column removed.** The earlier README gave each metric a verdict (✓ when the needed players were on camera
+at least half the time, "ranking" when ρ ≥ 0.7). Those thresholds were set after the results and never validated, and
+they disagreed with the evidence next to them (low-block height had ✓ with ρ = 0.33 and 38% of pairs out of order).
+The table now shows the evidence, and `trust.quote` / the command line print a sentence that carries its seconds.
+
+**Smaller corrections.** Lowest permutation p is 0.051 (reported as 0.05 before), q = 0.34. `trust.check(frames=...)`
+now refuses on-camera flags that are not boolean (a column of strings or None read as 100% coverage), unknown blocks
+and empty tables, and no longer depends on the index. Scene cards built with `include_failed=True` say so in the
+title and mark the passes that were not completed. The offside replay number (6 of 62) can be reproduced from the
+package: see `audit/README.md`.

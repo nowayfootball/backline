@@ -38,7 +38,8 @@ def draw(t: pd.DataFrame, out: str):
     a.legend(frameon=False, loc="upper right", fontsize=12)
     a.set_title("A  High block: rarely on camera", loc="left", fontweight="bold", pad=34)
 
-    # B: on-camera minus off-camera, raw (hollow) and same ball position (filled), 95% team-bootstrap intervals
+    # B: on-camera minus off-camera on the same team-matches: all moments (hollow), only ball cells seen both on and
+    # off camera (diamond), cell by cell = same ball position (filled); 95% team-bootstrap intervals
     m = t[t.block.isin(["low_block", "medium_block"])]
     metrics = list(SHORT)
     for i, name in enumerate(metrics):
@@ -46,12 +47,13 @@ def draw(t: pd.DataFrame, out: str):
             r = m[(m.metric == name) & (m.block == blk)].iloc[0]
             y = i + (k - 0.5) * 0.36
             c = COL[blk]
-            b.plot([r.gap_ci_lo, r.gap_ci_hi], [y, y], color=c, lw=1.5, alpha=0.45)
+            b.plot([r.fixed_gap_ci_lo, r.fixed_gap_ci_hi], [y, y], color=c, lw=1.5, alpha=0.45)
             b.plot([r.matched_gap_ci_lo, r.matched_gap_ci_hi], [y, y], color=c, lw=3)
-            b.annotate("", xy=(r.matched_gap_median, y), xytext=(r.gap_median, y),
+            b.annotate("", xy=(r.matched_gap_median, y), xytext=(r.fixed_gap_median, y),
                        arrowprops=dict(arrowstyle="-|>", color=c, lw=1.2, alpha=0.7, shrinkA=6, shrinkB=6))
-            b.plot(r.gap_median, y, "o", ms=9, mfc="white", mec=c, mew=2)
+            b.plot(r.fixed_gap_median, y, "o", ms=9, mfc="white", mec=c, mew=2)
             b.plot(r.matched_gap_median, y, "o", ms=9, color=c, mec="white", mew=1.5)
+            b.plot(r.fixed_shared_median, y, "D", ms=4.5, color=c, mec="white", mew=0.8, zorder=5)
     b.axvline(0, color=MUTED, lw=1)
     b.set_yticks(range(len(metrics)), [SHORT[x] for x in metrics]); b.invert_yaxis()
     b.set_xlabel("on-camera minus off-camera value (m), median over team-matches\n"
@@ -60,13 +62,15 @@ def draw(t: pd.DataFrame, out: str):
     b.xaxis.grid(True, color=GRID); b.set_axisbelow(True)
     b.set_title("B  Off-camera moments differ", loc="left", fontweight="bold", pad=34)
     h = [plt.Line2D([], [], marker="o", ls="", ms=9, mfc="white", mec=MUTED, mew=2, label="all moments"),
+         plt.Line2D([], [], marker="D", ls="", ms=5, color=MUTED, label="shared ball cells only"),
          plt.Line2D([], [], marker="o", ls="", ms=9, color=MUTED, label="same ball position"),
          plt.Line2D([], [], color=COL["low_block"], lw=3, label="low block"),
          plt.Line2D([], [], color=COL["medium_block"], lw=3, label="mid block")]
-    b.legend(handles=h, frameon=False, loc="lower center", bbox_to_anchor=(0.45, 0.995), fontsize=12, ncol=4,
-             handletextpad=0.4, columnspacing=1.2)
-    fig.text(0.01, -0.07, "20 A-League 24/25 matches, organised defence. B: lines are 95% intervals from resampling teams "
-             "(thin: all moments, thick: same ball position).\nHigh block: never 60 s with all needed players on camera, so not compared.",
+    b.legend(handles=h, frameon=False, loc="lower center", bbox_to_anchor=(0.45, 0.995), fontsize=12, ncol=5,
+             handletextpad=0.4, columnspacing=1.0)
+    fig.text(0.01, -0.07, "20 A-League 24/25 matches, organised defence. B: every point of a row uses the same team-matches (n in Table 1); "
+             "lines are 95% intervals from resampling teams\n(thin: all moments, thick: same ball position). "
+             "High block: never 60 s with all needed players on camera, so not compared.",
              fontsize=11, color=MUTED)
     fig.savefig(out, dpi=150, bbox_inches="tight", facecolor="white")
     return out

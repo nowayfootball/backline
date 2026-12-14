@@ -3,4 +3,4 @@
     from backline import trust
     trust.check(metric, uses=range(4))      # see backline.trust
 """
-__version__ = "0.2.0"
+__version__ = "0.3.0"

@@ -36,6 +36,9 @@ def main():
         met.to_csv(stem.with_suffix(".csv"), index=False)
         p = report.render(f, met, t, teams[t], opp, league, stem.with_suffix(".png"), lang=a.lang, font=a.font, match_id=a.match_id)
         print("wrote", p)
+        from . import trust
+        for line in trust.quote(a.match_id, t, teams[t]):   # how far the camera supports a sentence about line height
+            print("  quote:", line)
         if a.scenes:
             from . import cards, scenes
             sc = scenes.scenes(a.match_id, t, include_failed=a.include_failed)
